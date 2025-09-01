@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AMIGA Web Emulator + LLM Helper</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root {
+      --bg: #0d0f13;
+      --fg: #e6e7eb;
+      --muted: #9aa1aa;
+      --accent: #5ec3ff;
+      --panel: #171a21;
+      --border: #252a33;
+      --ok: #2ecc71;
+      --warn: #f1c40f;
+      --err: #e74c3c;
+      --led-off: #1b1f27;
+      --led-on: #ff3d7f;
+      --link: #7bd88f;
+      --btn: #242a34;
+      --btn-hover: #2c3340;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: radial-gradient(1200px 700px at 20% -10%, #10131a, #0a0c10 60%, #07090c 100%);
+      color: var(--fg);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Inter, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    }
+    header {
+      display: flex; align-items: center; gap: 12px;
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #12161d, #0e1218);
+      position: sticky; top: 0; z-index: 2;
+    }
+    .brand {
+      font-weight: 700; letter-spacing: 0.4px;
+      background: linear-gradient(90deg, #9dd6ff, #c2ffed);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+    button, .chip, label.file {
+      background: var(--btn); color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-size: 13px; cursor: pointer;
+    }
+    button:hover, .chip:hover, label.file:hover { background: var(--btn-hover); }
+    button.primary { background: linear-gradient(180deg, #283141, #1f2632); border-color: #3a4658; }
+    button.primary:hover { background: linear-gradient(180deg, #2f3a4c, #242c3a); }
+    .chip { display: inline-flex; align-items: center; gap: 6px; }
+    .led {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      box-shadow: 0 0 0 1px #000 inset, 0 0 8px rgba(255,61,127,0.0);
+      background: var(--led-off);
+    }
+    .led.on {
+      background: var(--led-on);
+      box-shadow: 0 0 0 1px #400016 inset, 0 0 14px rgba(255,61,127,0.7);
+    }
+
+    main {
+      display: grid; gap: 14px;
+      grid-template-columns: 1fr 360px;
+      padding: 14px; max-width: 1400px; margin: 0 auto;
+    }
+    .surface {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px; position: relative;
+      min-height: 420px;
+    }
+    .display-wrap {
+      position: relative; aspect-ratio: 4 / 3;
+      background: #000; border-radius: 10px; overflow: hidden;
+      border: 1px solid #10141b;
+    }
+    canvas#screen {
+      width: 100%; height: 100%;
+      image-rendering: pixelated; image-rendering: crisp-edges; display: block;
+      background: #000;
+    }
+    .overlay {
+      position: absolute; inset: 0; display: grid; place-items: center;
+      pointer-events: none; color: var(--muted); font-size: 14px;
+    }
+    .dropzone {
+      position: absolute; inset: 0; border: 2px dashed #2f3848;
+      border-radius: 10px; display: none; place-items: center;
+      color: #9fb3cc; background: rgba(0,0,0,0.35);
+      font-weight: 600; letter-spacing: 0.6px;
+    }
+    .surface.drag .dropzone { display: grid; }
+
+    .controls {
+      margin-top: 12px; display: grid; gap: 10px;
+      grid-template-columns: repeat(2, minmax(220px, 1fr));
+    }
+    .group {
+      background: #121722; border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px; display: grid; gap: 8px;
+    }
+    .group h4 {
+      margin: 0 0 2px 0; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.6px;
+    }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .row > * { flex: 0 0 auto; }
+
+    .sidebar {
+      display: grid; gap: 14px;
+    }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+    .panel h3 { margin: 0 0 8px 0; font-size: 15px; font-weight: 700; }
+    .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 10px; font-size: 13px; color: var(--muted); }
+    .kv div:nth-child(odd) { color: #9fb3cc; }
+
+    .llm {
+      display: grid; grid-template-rows: 1fr auto; gap: 10px; height: 420px;
+    }
+    .chat {
+      background: #0f141d; border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px; overflow: auto; min-height: 220px;
+      font-size: 13px; line-height: 1.4;
+    }
+    .msg { margin: 6px 0; }
+    .msg .who { color: #9fb3cc; font-weight: 600; }
+    .msg .text { color: var(--fg); }
+    .composer { display: flex; gap: 8px; }
+    .composer input {
+      flex: 1; padding: 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: #0d1118; color: var(--fg);
+    }
+
+    input[type="range"] { accent-color: var(--accent); }
+
+    label.file { display: inline-flex; align-items: center; gap: 8px; }
+    label.file input { display: none; }
+    .hint { color: var(--muted); font-size: 12px; }
+
+    .kbd {
+      display: inline-flex; gap: 4px; flex-wrap: wrap; align-items: center;
+      font-size: 12px; color: var(--muted);
+    }
+    .kbd kbd {
+      font: inherit; background: #0b0f15; border: 1px solid #1a202a;
+      padding: 2px 6px; border-radius: 6px; color: #b2bccb;
+    }
+    footer { color: var(--muted); font-size: 12px; text-align: center; padding: 10px 0 18px; }
+    a { color: var(--link); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">AMIGA Web Emulator</div>
+    <div class="chip"><span class="led" id="led-power"></span>Power</div>
+    <div class="chip"><span class="led" id="led-disk"></span>Disk</div>
+    <div class="chip"><span class="led" id="led-audio"></span>Audio</div>
+    <div class="toolbar">
+      <button class="primary" id="btn-power">Power</button>
+      <button id="btn-reset">Reset</button>
+      <button id="btn-pause">Pause</button>
+      <label class="file">
+        <input type="file" id="file-rom" accept=".rom,.bin" />
+        Load Kickstart ROM
+      </label>
+      <label class="file">
+        <input type="file" id="file-disk" accept=".adf,.dms,.img" />
+        Load Floppy
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <section class="surface" id="surface">
+      <div class="display-wrap">
+        <canvas id="screen" width="768" height="576"></canvas>
+        <div class="overlay" id="overlay">Drop ADF or ROM files here</div>
+        <div class="dropzone" id="dropzone"><div>Drop ADF or ROM to load</div></div>
+      </div>
+
+      <div class="controls">
+        <div class="group">
+          <h4>Video</h4>
+          <div class="row">
+            <label class="chip"><input type="radio" name="scan" value="sharp" checked /> Sharp</label>
+            <label class="chip"><input type="radio" name="scan" value="crt" /> CRT Scanlines</label>
+            <label class="chip"><input type="checkbox" id="opt-aspect" checked /> Preserve Aspect</label>
+          </div>
+          <div class="row">
+            <label class="chip"><input type="radio" name="region" value="pal" checked /> PAL 50 Hz</label>
+            <label class="chip"><input type="radio" name="region" value="ntsc" /> NTSC 60 Hz</label>
+          </div>
+        </div>
+
+        <div class="group">
+          <h4>Machine</h4>
+          <div class="row">
+            <label class="chip"><input type="radio" name="chipset" value="ocs" checked /> OCS</label>
+            <label class="chip"><input type="radio" name="chipset" value="ecs" /> ECS</label>
+          </div>
+          <div class="row">
+            <span class="hint">CPU Speed</span>
+            <input type="range" id="cpu-speed" min="1" max="4" step="1" value="1" />
+            <span id="cpu-speed-label">1x</span>
+          </div>
+        </div>
+
+        <div class="group">
+          <h4>Audio</h4>
+          <div class="row">
+            <label class="chip"><input type="checkbox" id="audio-enable" checked /> Enable</label>
+            <label class="chip"><input type="checkbox" id="audio-lowlat" /> Low Latency</label>
+          </div>
+          <div class="row">
+            <span class="hint">Volume</span>
+            <input type="range" id="volume" min="0" max="1" step="0.01" value="0.8" />
+            <span id="volume-label">80%</span>
+          </div>
+        </div>
+
+        <div class="group">
+          <h4>Input</h4>
+          <div class="row kbd">
+            <span>Keys</span>
+            <kbd>Arrow</kbd><kbd>Z</kbd><kbd>X</kbd><kbd>Space</kbd><kbd>Enter</kbd><kbd>F12</kbd>
+          </div>
+          <div class="row">
+            <label class="chip"><input type="checkbox" id="gamepad" /> Enable Gamepad</label>
+            <label class="chip"><input type="checkbox" id="mouse-lock" /> Lock Mouse</label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="panel">
+        <h3>Runtime</h3>
+        <div class="kv">
+          <div>Status</div><div id="status">Powered off</div>
+          <div>FPS</div><div id="fps">0.0</div>
+          <div>Frame Time</div><div id="frametime">0 ms</div>
+          <div>Region</div><div id="region">PAL</div>
+          <div>Chipset</div><div id="chipset">OCS</div>
+        </div>
+      </div>
+
+      <div class="panel llm">
+        <h3>LLM Helper</h3>
+        <div class="chat" id="chat"></div>
+        <div class="composer">
+          <input id="prompt" placeholder="Ask how to load Kickstart, fix disk errors, or map keys..." />
+          <button id="send">Send</button>
+        </div>
+        <div class="hint">Connect this to your own LLM endpoint in code below.</div>
+      </div>
+    </aside>
+  </main>
+
+  <footer>
+    Use your own legally obtained Kickstart ROM and disk images. Drag and drop files onto the display to load.
+  </footer>
+
+  <script>
+    // --- Minimal emulator worker as a placeholder --------------------------------
+    const workerSrc = `
+      let width = 768, height = 576, t = 0;
+      const state = { running: false, regionHz: 50 };
+      function makeFrame() {
+        const buf = new Uint8ClampedArray(width * height * 4);
+        const stripe = (t >> 1) % 256;
+        for (let y=0; y<height; y++){
+          for (let x=0; x<width; x++){
+            const i = (y*width + x) * 4;
+            const v = (x ^ y ^ stripe) & 0xff;
+            buf[i+0] = (v + (y>>2)) & 0xff;
+            buf[i+1] = (v + (x>>3)) & 0xff;
+            buf[i+2] = (255 - v);
+            buf[i+3] = 255;
+          }
+        }
+        // Silent audio stub
+        const samples = Math.floor(44100 / state.regionHz);
+        const audio = new Float32Array(samples);
+        t++;
+        return { video: buf, audio };
+      }
+      onmessage = async (e) => {
+        const { type, payload } = e.data || {};
+        if (type === 'init') {
+          width = payload.width; height = payload.height;
+          state.regionHz = payload.regionHz || 50;
+          postMessage({ type: 'ready' });
+        } else if (type === 'config') {
+          if (payload.regionHz) state.regionHz = payload.regionHz;
+        } else if (type === 'power') {
+          state.running = payload.on;
+          postMessage({ type: 'state', payload: { running: state.running }});
+        } else if (type === 'frame') {
+          const { video, audio } = makeFrame();
+          postMessage({ type: 'frame', payload: { video, width, height, audio } }, [video.buffer, audio.buffer]);
+        } else if (type === 'reset') {
+          t = 0;
+        } else if (type === 'rom' || type === 'disk') {
+          // Accept data to simulate load
+          postMessage({ type: 'loaded', payload: { kind: type, size: payload?.byteLength || 0 }});
+        } else if (type === 'input') {
+          // no-op in stub
+        }
+      };
+    `;
+    const worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'application/javascript' })), { type: 'module' });
+
+    // --- DOM references ----------------------------------------------------------
+    const el = {
+      canvas: document.getElementById('screen'),
+      surface: document.getElementById('surface'),
+      dropzone: document.getElementById('dropzone'),
+      overlay: document.getElementById('overlay'),
+      status: document.getElementById('status'),
+      fps: document.getElementById('fps'),
+      frametime: document.getElementById('frametime'),
+      region: document.getElementById('region'),
+      chipset: document.getElementById('chipset'),
+      ledPower: document.getElementById('led-power'),
+      ledDisk: document.getElementById('led-disk'),
+      ledAudio: document.getElementById('led-audio'),
+      btnPower: document.getElementById('btn-power'),
+      btnReset: document.getElementById('btn-reset'),
+      btnPause: document.getElementById('btn-pause'),
+      fileRom: document.getElementById('file-rom'),
+      fileDisk: document.getElementById('file-disk'),
+      cpuSpeed: document.getElementById('cpu-speed'),
+      cpuSpeedLabel: document.getElementById('cpu-speed-label'),
+      audioEnable: document.getElementById('audio-enable'),
+      audioLowlat: document.getElementById('audio-lowlat'),
+      volume: document.getElementById('volume'),
+      volumeLabel: document.getElementById('volume-label'),
+      gamepad: document.getElementById('gamepad'),
+      mouseLock: document.getElementById('mouse-lock'),
+      chat: document.getElementById('chat'),
+      prompt: document.getElementById('prompt'),
+      send: document.getElementById('send')
+    };
+
+    // --- State -------------------------------------------------------------------
+    const ctx2d = el.canvas.getContext('2d', { alpha: false });
+    let powered = false, paused = false;
+    let targetHz = 50;
+    let lastFrameTs = performance.now(), frameCount = 0, fpsAccum = 0, fps = 0;
+    let rafId = 0;
+    let audioCtx = null, gainNode = null;
+    let scheduleTimer = null;
+
+    function setStatus(text) { el.status.textContent = text; }
+    function setLED(elem, on) { elem.classList.toggle('on', !!on); }
+
+    // --- Audio pipeline minimal queue -------------------------------------------
+    const audioQueue = [];
+    function ensureAudio() {
+      if (!el.audioEnable.checked) return;
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
+        gainNode = audioCtx.createGain();
+        gainNode.connect(audioCtx.destination);
+        gainNode.gain.value = parseFloat(el.volume.value);
+        setLED(el.ledAudio, true);
+      }
+      if (!scheduleTimer) {
+        scheduleTimer = setInterval(drainAudio, el.audioLowlat.checked ? 10 : 25);
+      }
+    }
+    function drainAudio() {
+      if (!audioCtx || audioQueue.length === 0) return;
+      const bufData = audioQueue.shift();
+      const abuf = audioCtx.createBuffer(1, bufData.length, audioCtx.sampleRate);
+      abuf.copyToChannel(bufData, 0);
+      const src = audioCtx.createBufferSource();
+      src.buffer = abuf;
+      src.connect(gainNode);
+      src.start();
+    }
+
+    el.volume.addEventListener('input', () => {
+      el.volumeLabel.textContent = Math.round(parseFloat(el.volume.value) * 100) + '%';
+      if (gainNode) gainNode.gain.value = parseFloat(el.volume.value);
+    });
+
+    // --- Worker wiring -----------------------------------------------------------
+    worker.onmessage = (e) => {
+      const { type, payload } = e.data || {};
+      if (type === 'ready') {
+        // Ready to go
+      } else if (type === 'frame') {
+        const { video, width, height, audio } = payload;
+        renderFrame(video, width, height);
+        if (audio && el.audioEnable.checked) {
+          audioQueue.push(audio);
+        }
+        setLED(el.ledDisk, false); // will flash on loads
+      } else if (type === 'state') {
+        // not used in stub
+      } else if (type === 'loaded') {
+        flashLED(el.ledDisk, 160);
+        log('system', `Loaded ${payload.kind.toUpperCase()} (${payload.size} bytes)`);
+      }
+    };
+
+    function post(type, payload) { worker.postMessage({ type, payload }); }
+
+    function initWorker() {
+      post('init', { width: el.canvas.width, height: el.canvas.height, regionHz: targetHz });
+    }
+
+    // --- Rendering ---------------------------------------------------------------
+    const imageData = ctx2d.createImageData(el.canvas.width, el.canvas.height);
+    function renderFrame(rgba, w, h) {
+      performance.mark('frame-start');
+      if (imageData.data.byteLength !== rgba.byteLength) {
+        // Resize canvas if worker sends different res
+        el.canvas.width = w; el.canvas.height = h;
+      }
+      imageData.data.set(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength));
+      ctx2d.putImageData(imageData, 0, 0);
+      const now = performance.now();
+      const dt = now - lastFrameTs;
+      lastFrameTs = now;
+      frameCount++; fpsAccum += dt;
+      if (fpsAccum >= 500) {
+        fps = (frameCount * 1000) / fpsAccum;
+        el.fps.textContent = fps.toFixed(1);
+        el.frametime.textContent = Math.round(fpsAccum / frameCount) + ' ms';
+        frameCount = 0; fpsAccum = 0;
+      }
+    }
+
+    // --- Main loop ---------------------------------------------------------------
+    function loop() {
+      if (powered && !paused) {
+        post('frame', null);
+      }
+      rafId = requestAnimationFrame(loop);
+    }
+
+    // --- Controls ----------------------------------------------------------------
+    el.btnPower.addEventListener('click', async () => {
+      powered = !powered;
+      setLED(el.ledPower, powered);
+      setStatus(powered ? 'Running' : 'Powered off');
+      post('power', { on: powered });
+      if (powered) {
+        ensureAudio();
+        if (!rafId) loop();
+      } else {
+        if (rafId) cancelAnimationFrame(rafId); rafId = 0;
+      }
+    });
+
+    el.btnPause.addEventListener('click', () => {
+      if (!powered) return;
+      paused = !paused;
+      el.btnPause.textContent = paused ? 'Resume' : 'Pause';
+      setStatus(paused ? 'Paused' : 'Running');
+    });
+
+    el.btnReset.addEventListener('click', () => {
+      if (!powered) return;
+      post('reset', null);
+      flashLED(el.ledPower, 200);
+    });
+
+    // Region and chipset
+    document.querySelectorAll('input[name="region"]').forEach(r => {
+      r.addEventListener('change', () => {
+        targetHz = r.value === 'pal' ? 50 : 60;
+        el.region.textContent = r.value.toUpperCase();
+        post('config', { regionHz: targetHz });
+      });
+    });
+    document.querySelectorAll('input[name="chipset"]').forEach(r => {
+      r.addEventListener('change', () => {
+        el.chipset.textContent = r.value.toUpperCase();
+      });
+    });
+
+    // CPU speed label
+    el.cpuSpeed.addEventListener('input', () => {
+      el.cpuSpeedLabel.textContent = el.cpuSpeed.value + 'x';
+    });
+
+    // Files
+    el.fileRom.addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const buf = await f.arrayBuffer();
+      post('rom', buf, [buf]);
+      log('system', `Kickstart loaded: ${f.name}`);
+    });
+    el.fileDisk.addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const buf = await f.arrayBuffer();
+      post('disk', buf, [buf]);
+      log('system', `Disk inserted: ${f.name}`);
+      flashLED(el.ledDisk, 200);
+    });
+
+    // Drag and drop
+    const prevent = (e) => { e.preventDefault(); e.stopPropagation(); };
+    ['dragenter','dragover','dragleave','drop'].forEach(ev => {
+      el.surface.addEventListener(ev, prevent);
+    });
+    ['dragenter','dragover'].forEach(ev => {
+      el.surface.addEventListener(ev, () => el.surface.classList.add('drag'));
+    });
+    ['dragleave','drop'].forEach(ev => {
+      el.surface.addEventListener(ev, () => el.surface.classList.remove('drag'));
+    });
+    el.surface.addEventListener('drop', async (e) => {
+      const file = e.dataTransfer.files[0];
+      if (!file) return;
+      const buf = await file.arrayBuffer();
+      const name = file.name.toLowerCase();
+      if (name.endsWith('.rom') || name.endsWith('.bin')) {
+        post('rom', buf, [buf]);
+        log('system', `Kickstart loaded: ${file.name}`);
+      } else {
+        post('disk', buf, [buf]);
+        log('system', `Disk inserted: ${file.name}`);
+      }
+      flashLED(el.ledDisk, 200);
+    });
+
+    function flashLED(led, ms=120) {
+      setLED(led, true);
+      setTimeout(() => setLED(led, false), ms);
+    }
+
+    // --- Keyboard mapping --------------------------------------------------------
+    const keyMap = {
+      'ArrowLeft': { type: 'joy', code: 'left' },
+      'ArrowRight': { type: 'joy', code: 'right' },
+      'ArrowUp': { type: 'joy', code: 'up' },
+      'ArrowDown': { type: 'joy', code: 'down' },
+      'KeyZ': { type: 'joy', code: 'fire1' },
+      'KeyX': { type: 'joy', code: 'fire2' },
+      'Space': { type: 'kbd', code: 'Space' },
+      'Enter': { type: 'kbd', code: 'Enter' },
+      'F12': { type: 'sys', code: 'menu' }
+    };
+    window.addEventListener('keydown', (e) => {
+      const m = keyMap[e.code];
+      if (m) {
+        e.preventDefault();
+        post('input', { kind: m.type, code: m.code, down: true });
+      }
+      if (e.code === 'F12') {
+        e.preventDefault(); el.btnPause.click();
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      const m = keyMap[e.code];
+      if (m) {
+        e.preventDefault();
+        post('input', { kind: m.type, code: m.code, down: false });
+      }
+    });
+
+    // --- Pointer lock for mouse --------------------------------------------------
+    el.mouseLock.addEventListener('change', () => {
+      if (el.mouseLock.checked) {
+        el.canvas.requestPointerLock?.();
+      } else {
+        document.exitPointerLock?.();
+      }
+    });
+
+    // --- Simple LLM helper wiring ------------------------------------------------
+    function log(who, text) {
+      const div = document.createElement('div');
+      div.className = 'msg';
+      div.innerHTML = `<span class="who">${who}:</span> <span class="text">${escapeHtml(text)}</span>`;
+      el.chat.appendChild(div);
+      el.chat.scrollTop = el.chat.scrollHeight;
+    }
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    el.send.addEventListener('click', sendPrompt);
+    el.prompt.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendPrompt(); });
+
+    async function sendPrompt() {
+      const q = el.prompt.value.trim();
+      if (!q) return;
+      log('you', q);
+      el.prompt.value = '';
+      // Replace this with your own LLM endpoint call
+      // Example pseudo fetch:
+      // const resp = await fetch('https://your-llm-endpoint', { method: 'POST', headers: {...}, body: JSON.stringify({ prompt: q }) });
+      // const data = await resp.json();
+      // const answer = data.text;
+      const answer = mockLLM(q);
+      log('assistant', answer);
+    }
+
+    function mockLLM(q) {
+      if (/kickstart/i.test(q)) {
+        return 'Load a compatible Kickstart ROM via "Load Kickstart ROM", then insert an ADF and power on.';
+      }
+      if (/disk|adf/i.test(q)) {
+        return '
